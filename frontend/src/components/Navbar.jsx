@@ -586,7 +586,7 @@ export default function Navbar({
           {/* Logout Button */}
           <button
             onClick={onLogout}
-            title="Log Out & Drop Session Tables"
+            title="Log Out (your tables are kept)"
             style={{
               display: 'flex',
               alignItems: 'center',

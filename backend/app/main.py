@@ -113,7 +113,14 @@ def migrate_workspace_columns():
     finally:
         db.close()
 
+def prune_orphaned_tables():
+    from app.services.schema_builder import prune_orphaned_dataset_metadata
+    pruned = prune_orphaned_dataset_metadata()
+    if pruned:
+        logger.warning("Removed metadata for %d table(s) with no data behind them: %s", len(pruned), ", ".join(pruned))
+
 migrate_workspace_columns()
+prune_orphaned_tables()
 seed_initial_users()
 encrypt_legacy_connector_passwords()
 
