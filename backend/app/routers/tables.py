@@ -1,4 +1,5 @@
 import json
+import re
 from typing import List, Dict, Any, Optional, Tuple
 import time
 from pydantic import BaseModel
@@ -6,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.core.database import get_db, engine
+from app.core.security import get_current_user, require_admin
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.models.dataset import DatasetMetadata
 from app.models.user import User
 from app.models.schema import TableDataPreview, SchemaRelationship, SQLQueryRequest, SQLQueryResponse
@@ -15,11 +18,15 @@ from app.services.schema_builder import (
     run_sql_query,
     drop_all_warehouse_tables
 )
-from app.services.sql_security import validate_and_sanitize_sql
+from app.services.sql_security import validate_and_sanitize_sql, execute_readonly_query
 from app.services.ai_query import generate_ai_sql
 from app.services.ai_dashboard import generate_ai_dashboard, generate_standalone_dashboard_html
 
-router = APIRouter(prefix="/api/tables", tags=["Warehouse & Tables"])
+router = APIRouter(
+    prefix="/api/tables",
+    tags=["Warehouse & Tables"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 @router.get("")
 def list_warehouse_tables(db: Session = Depends(get_db)):
@@ -684,17 +691,9 @@ def execute_ai_natural_language_query(
     # 3. Execute using read-only SQLite URI with timeout
     start_time = time.time()
     try:
-        from app.config import DB_PATH
-        import sqlite3
-        ro_uri = f"file:{DB_PATH.as_posix()}?mode=ro"
-        with sqlite3.connect(ro_uri, uri=True, timeout=30) as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
-            cursor.execute(safe_sql)
-            raw_rows = cursor.fetchall()
-            columns = [desc[0] for desc in cursor.description] if cursor.description else []
-            rows = [dict(r) for r in raw_rows]
-            exec_time = round((time.time() - start_time) * 1000, 2)
+        # Read-only connection + authorizer limited to this workspace's tables
+        columns, rows = execute_readonly_query(safe_sql, allowed_tables=allowed_tables)
+        exec_time = round((time.time() - start_time) * 1000, 2)
 
         return {
             "success": True,
@@ -783,7 +782,7 @@ def query_warehouse(query_req: SQLQueryRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_msg)
 
     try:
-        res = run_sql_query(safe_sql)
+        res = run_sql_query(safe_sql, allowed_tables=allowed_tables)
         return res
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -791,8 +790,8 @@ def query_warehouse(query_req: SQLQueryRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"SQL Execution Error: {str(e)}")
 
 @router.delete("/all", status_code=status.HTTP_200_OK)
-def reset_warehouse(db: Session = Depends(get_db)):
-    """Drop all warehouse tables and clear metadata."""
+def reset_warehouse(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """Drop all tables of the active workspace and clear their metadata (administrators only)."""
     drop_all_warehouse_tables(db)
     return {"message": "All warehouse tables have been dropped and warehouse reset successfully."}
 

@@ -369,7 +369,7 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
     cols = list(df.columns)
     cols_lower = [str(c).lower() for c in cols]
 
-    def find_match(keywords: tuple, numeric_required: bool = False, exclude: list = None, allow_id: bool = False) -> Optional[str]:
+    def find_match(keywords: tuple, numeric_required: bool = False, exclude: list = None, allow_id: bool = False, exclude_numeric: bool = False) -> Optional[str]:
         exclude_set = set(exclude or [])
         # 1. Exact or prefix/suffix match in keyword priority order
         for kw in keywords:
@@ -377,6 +377,8 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
                 if c in exclude_set:
                     continue
                 if not allow_id and is_id_or_key_column(c, df):
+                    continue
+                if exclude_numeric and is_numeric_or_currency(df, c):
                     continue
                 if cl == kw or cl.endswith(f'_{kw}') or cl.startswith(f'{kw}_'):
                     if not numeric_required or is_numeric_or_currency(df, c):
@@ -387,6 +389,8 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
                 if c in exclude_set:
                     continue
                 if not allow_id and is_id_or_key_column(c, df):
+                    continue
+                if exclude_numeric and is_numeric_or_currency(df, c):
                     continue
                 if kw in cl:
                     if not numeric_required or is_numeric_or_currency(df, c):
@@ -406,13 +410,13 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
     # Dimension (Channel / Category / API Name / Department)
     dim_col = None
     if domain == 'tech_api':
-        dim_col = find_match(('api_name', 'api', 'endpoint', 'service', 'request_model', 'status'))
+        dim_col = find_match(('api_name', 'api', 'endpoint', 'service', 'request_model', 'status'), exclude_numeric=True)
     elif domain == 'healthcare':
-        dim_col = find_match(('department', 'ward', 'specialization', 'diagnosis', 'branch', 'doctor'))
+        dim_col = find_match(('department', 'ward', 'specialization', 'diagnosis', 'branch', 'doctor'), exclude_numeric=True)
     elif domain == 'retail_store':
-        dim_col = find_match(('category', 'store', 'department', 'brand', 'channel', 'payment_method', 'city'))
+        dim_col = find_match(('category', 'store', 'department', 'brand', 'channel', 'payment_method', 'city', 'cuisine'), exclude_numeric=True)
     elif domain == 'marketing':
-        dim_col = find_match(('channel', 'platform', 'source', 'publisher', 'media_source', 'network'))
+        dim_col = find_match(('channel', 'platform', 'source', 'publisher', 'media_source', 'network'), exclude_numeric=True)
 
     if not dim_col:
         candidates = []
@@ -428,14 +432,15 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
 
     # Sub-dimension (Entity / Campaign / Model / Doctor / Product)
     sub_dim_col = None
+    exclude_sub = [dim_col] if dim_col else []
     if domain == 'tech_api':
-        sub_dim_col = find_match(('request_model', 'model', 'api_name', 'status_code', 'status'), exclude=[dim_col] if dim_col else None)
+        sub_dim_col = find_match(('request_model', 'model', 'api_name', 'status_code', 'status'), exclude=exclude_sub, exclude_numeric=True)
     elif domain == 'healthcare':
-        sub_dim_col = find_match(('doctor_name', 'doctor', 'diagnosis', 'treatment_type', 'patient_name'), exclude=[dim_col] if dim_col else None)
+        sub_dim_col = find_match(('doctor_name', 'doctor', 'diagnosis', 'treatment_type', 'patient_name'), exclude=exclude_sub, exclude_numeric=True)
     elif domain == 'retail_store':
-        sub_dim_col = find_match(('product_name', 'item_name', 'product', 'item', 'title', 'brand'), exclude=[dim_col] if dim_col else None)
+        sub_dim_col = find_match(('product_name', 'item_name', 'product', 'item', 'title', 'brand', 'cuisine', 'restaurant_city'), exclude=exclude_sub, exclude_numeric=True)
     elif domain == 'marketing':
-        sub_dim_col = find_match(('campaign', 'campaign_name', 'ad_group', 'promo'), exclude=[dim_col] if dim_col else None)
+        sub_dim_col = find_match(('campaign', 'campaign_name', 'ad_group', 'promo'), exclude=exclude_sub, exclude_numeric=True)
 
     if not sub_dim_col:
         for c in cols:
@@ -522,16 +527,20 @@ def detect_marketing_columns(df: pd.DataFrame, table_name: str = "") -> Dict[str
         'domain_meta': meta
     }
 
-def find_marketing_candidate_tables() -> List[Dict[str, Any]]:
+def find_marketing_candidate_tables(table_names: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """
-    Scans the warehouse for all user tables, detects domain attributes,
-    and returns rich candidate metadata with detected domain templates.
+    Scans warehouse tables, detects domain attributes, and returns rich candidate
+    metadata with detected domain templates. Pass `table_names` (the active workspace's
+    tables) to restrict the scan; None scans every user table (internal/system use only).
     """
     candidates = []
     try:
-        with engine.connect() as conn:
-            result = conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"))
-            tables = [row[0] for row in result.fetchall() if row[0] not in RESERVED_TABLES]
+        if table_names is not None:
+            tables = [t for t in table_names if t not in RESERVED_TABLES]
+        else:
+            with engine.connect() as conn:
+                result = conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"))
+                tables = [row[0] for row in result.fetchall() if row[0] not in RESERVED_TABLES]
 
         for tbl in tables:
             try:
@@ -902,17 +911,22 @@ def compute_campaign_analytics(
     # 3. Donut Charts (Categorical breakdowns)
     def compute_donut_distribution(metric_col: Optional[str]) -> List[Dict[str, Any]]:
         if metric_col and metric_col in filtered_df.columns:
-            grp = filtered_df.groupby(channel_col)[metric_col].sum().reset_index()
-            total_m = grp[metric_col].sum()
+            if channel_col == metric_col:
+                grp = filtered_df.groupby(channel_col, as_index=False).agg(_agg_val=(metric_col, 'sum'))
+                use_m_col = '_agg_val'
+            else:
+                grp = filtered_df.groupby(channel_col, as_index=False)[metric_col].sum()
+                use_m_col = metric_col
+            total_m = grp[use_m_col].sum()
         else:
             grp = filtered_df.groupby(channel_col).size().reset_index(name='count')
-            metric_col = 'count'
+            use_m_col = 'count'
             total_m = grp['count'].sum()
 
         results = []
         for idx, row in grp.iterrows():
             ch_name = str(row[channel_col])
-            val = float(row[metric_col])
+            val = float(row[use_m_col])
             pct = round((val / total_m * 100) if total_m > 0 else 0, 2)
             color = get_channel_color(ch_name, idx)
             results.append({
@@ -950,17 +964,22 @@ def compute_campaign_analytics(
     val_bar_col = spark_m3_col if (spark_m3_col and spark_m3_col in filtered_df.columns) else (spark_m2_col or spark_m1_col)
     
     if val_bar_col and val_bar_col in filtered_df.columns:
-        bar_grp = filtered_df.groupby(bar_group_col)[val_bar_col].sum().reset_index()
-        total_bar_sum = bar_grp[val_bar_col].sum()
+        if bar_group_col == val_bar_col:
+            bar_grp = filtered_df.groupby(bar_group_col, as_index=False).agg(_agg_val=(val_bar_col, 'sum'))
+            use_bar_col = '_agg_val'
+        else:
+            bar_grp = filtered_df.groupby(bar_group_col, as_index=False)[val_bar_col].sum()
+            use_bar_col = val_bar_col
+        total_bar_sum = bar_grp[use_bar_col].sum()
     else:
         bar_grp = filtered_df.groupby(bar_group_col).size().reset_index(name='count')
-        val_bar_col = 'count'
+        use_bar_col = 'count'
         total_bar_sum = bar_grp['count'].sum()
 
     bar_clicks_ctr = []
     for idx, row in bar_grp.iterrows():
         b_name = str(row[bar_group_col])
-        b_val = float(row[val_bar_col])
+        b_val = float(row[use_bar_col])
         b_share = round((b_val / max(1, total_bar_sum) * 100), 2)
         bar_clicks_ctr.append({
             'channel': b_name,

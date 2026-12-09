@@ -7,11 +7,17 @@ from sqlalchemy import desc
 import pandas as pd
 
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.models.alert import AlertRule, AlertHistory
 from app.services.anomaly_detector import scan_table_anomalies
 from app.services.alert_dispatcher import dispatch_slack_alert, dispatch_generic_webhook
 
-router = APIRouter(prefix="/api/alerts", tags=["Watchdog & Anomaly Alerts"])
+router = APIRouter(
+    prefix="/api/alerts",
+    tags=["Watchdog & Anomaly Alerts"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class CreateRuleRequest(BaseModel):
     name: str
@@ -42,6 +48,7 @@ def scan_table_for_anomalies(
     """
     Executes live statistical anomaly detection scan across dataset.
     """
+    table_name = require_workspace_table(db, table_name).table_name
     try:
         query = f'SELECT * FROM "{table_name}"'
         df = pd.read_sql_query(query, con=db.connection())
@@ -77,6 +84,7 @@ def get_alert_rules(db: Session = Depends(get_db)):
 @router.post("/rules", status_code=status.HTTP_201_CREATED)
 def create_alert_rule(req: CreateRuleRequest, db: Session = Depends(get_db)):
     """Create a new anomaly watchdog alert rule."""
+    require_workspace_table(db, req.table_name)
     new_rule = AlertRule(
         name=req.name,
         table_name=req.table_name,
@@ -108,6 +116,7 @@ def delete_alert_rule(rule_id: int, db: Session = Depends(get_db)):
 @router.post("/test-dispatch")
 async def test_alert_dispatch(req: TestAlertRequest, db: Session = Depends(get_db)):
     """Send an instant test notification to the configured webhook."""
+    require_workspace_table(db, req.table_name)
     if not req.target_url or not req.target_url.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

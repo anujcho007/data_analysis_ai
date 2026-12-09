@@ -25,13 +25,45 @@ export function setStoredToken(token) {
   }
 }
 
+// Active workspace (tenant). Sent as X-Workspace-Id on every API call; the backend
+// verifies membership and scopes all tables, queries, alerts and connectors to it.
+const ACTIVE_WORKSPACE_KEY = 'dataforge_active_workspace_id';
+export const WORKSPACE_CHANGED_EVENT = 'dataforge:workspace-changed';
+
+export function getActiveWorkspaceId() {
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem(ACTIVE_WORKSPACE_KEY);
+  }
+  return null;
+}
+
+export function setActiveWorkspaceId(workspaceId) {
+  if (typeof window === 'undefined') return;
+  const next = workspaceId == null ? null : String(workspaceId);
+  if (next === getActiveWorkspaceId()) return;
+  if (next) {
+    localStorage.setItem(ACTIVE_WORKSPACE_KEY, next);
+  } else {
+    localStorage.removeItem(ACTIVE_WORKSPACE_KEY);
+  }
+  window.dispatchEvent(new CustomEvent(WORKSPACE_CHANGED_EVENT, { detail: { workspaceId: next } }));
+}
+
 function getAuthHeaders(extraHeaders = {}) {
   const headers = { ...extraHeaders };
   const token = getStoredToken();
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  const workspaceId = getActiveWorkspaceId();
+  if (workspaceId) {
+    headers['X-Workspace-Id'] = workspaceId;
+  }
   return headers;
+}
+
+function applyXhrAuthHeaders(xhr) {
+  Object.entries(getAuthHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
 }
 
 async function handleResponse(res, defaultErrorMsg = 'Request failed') {
@@ -69,6 +101,19 @@ export async function loginUser(credentials) {
   return data;
 }
 
+export async function registerUser(userData) {
+  const res = await fetch(`${API_BASE}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(userData),
+  });
+  const data = await handleResponse(res, 'Registration failed');
+  if (data && data.token) {
+    setStoredToken(data.token);
+  }
+  return data;
+}
+
 export async function fetchCurrentUser() {
   const token = getStoredToken();
   if (!token) {
@@ -92,6 +137,8 @@ export async function logoutUser() {
     return { success: false, message: err.message };
   } finally {
     setStoredToken(null);
+    // Next user must not inherit this user's workspace selection
+    localStorage.removeItem(ACTIVE_WORKSPACE_KEY);
   }
 }
 
@@ -133,10 +180,7 @@ export async function uploadFiles(formData, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/upload/csv`);
-    const token = getStoredToken();
-    if (token) {
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    }
+    applyXhrAuthHeaders(xhr);
 
     if (xhr.upload && typeof onProgress === 'function') {
       xhr.upload.onprogress = (event) => {
@@ -187,10 +231,7 @@ export async function uploadChunk(formData, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/upload/chunk`);
-    const token = getStoredToken();
-    if (token) {
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    }
+    applyXhrAuthHeaders(xhr);
 
     if (xhr.upload && typeof onProgress === 'function') {
       xhr.upload.onprogress = (event) => {

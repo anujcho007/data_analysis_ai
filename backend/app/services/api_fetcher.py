@@ -7,6 +7,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import pandas as pd
 import httpx
 from sqlalchemy.orm import Session
+from app.core.url_safety import safe_request
 from app.models.dataset import DatasetMetadata
 from app.services.cleaner import clean_dataframe, clean_column_name
 from app.services.schema_builder import (
@@ -117,10 +118,11 @@ async def fetch_and_ingest_api_data(
         else:
             headers[h_name] = clean_key
 
-    # 2. Perform HTTP Request with httpx
+    # 2. Perform HTTP Request (SSRF-guarded: public addresses only, TLS verified, size-capped)
     try:
-        async with httpx.AsyncClient(timeout=35.0, follow_redirects=True, verify=False) as client:
-            resp = await client.get(url, headers=headers)
+        resp = await safe_request("GET", url, headers=headers, timeout=35.0)
+    except ValueError:
+        raise
     except httpx.ConnectTimeout:
         raise ValueError(f"Connection timeout while attempting to reach '{url}'. Please verify the endpoint is online.")
     except httpx.ConnectError as ce:

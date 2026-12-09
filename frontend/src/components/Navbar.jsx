@@ -26,7 +26,7 @@ import {
   Compass,
   Megaphone
 } from 'lucide-react';
-import { fetchWorkspaces, createWorkspace } from '../api/client';
+import { fetchWorkspaces, createWorkspace, getActiveWorkspaceId, setActiveWorkspaceId, WORKSPACE_CHANGED_EVENT } from '../api/client';
 
 export default function Navbar({ 
   activeTab, 
@@ -70,20 +70,28 @@ export default function Navbar({
         const list = await fetchWorkspaces();
         if (list && list.length > 0) {
           setWorkspaces(list);
-          const savedId = localStorage.getItem('dataforge_active_workspace_id');
+          const savedId = getActiveWorkspaceId();
           const matched = list.find(w => String(w.id) === String(savedId));
-          setActiveWorkspace(matched || list[0]);
+          const active = matched || list[0];
+          setActiveWorkspace(active);
+          // Stored id may be stale (deleted / no longer a member): fall back and broadcast
+          setActiveWorkspaceId(active.id);
         }
       } catch (err) {
         console.warn('Failed to load workspaces:', err);
       }
     };
     loadWorkspaces();
+
+    // Keep the dropdown in sync when the workspace is switched elsewhere (e.g. Workspace modal)
+    const onWorkspaceChanged = () => loadWorkspaces();
+    window.addEventListener(WORKSPACE_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_CHANGED_EVENT, onWorkspaceChanged);
   }, []);
 
   const handleSelectWorkspace = (ws) => {
     setActiveWorkspace(ws);
-    localStorage.setItem('dataforge_active_workspace_id', ws.id);
+    setActiveWorkspaceId(ws.id);
     setIsWsOpen(false);
   };
 
@@ -95,7 +103,7 @@ export default function Navbar({
       const created = await createWorkspace({ name: newWsName.trim(), description: 'Enterprise Multi-Tenant Workspace' });
       setWorkspaces(prev => [...prev, created]);
       setActiveWorkspace(created);
-      localStorage.setItem('dataforge_active_workspace_id', created.id);
+      setActiveWorkspaceId(created.id);
       setNewWsName('');
       setIsCreatingWs(false);
       setIsWsOpen(false);
@@ -159,22 +167,22 @@ export default function Navbar({
               width: '38px',
               height: '38px',
               borderRadius: '12px',
-              background: 'var(--gradient-brand)',
+              background: 'linear-gradient(135deg, #7c3aed 0%, #ec4899 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: 'var(--shadow-glow)',
+              boxShadow: '0 4px 14px rgba(124, 58, 237, 0.35)',
               flexShrink: 0
             }}>
-              <Sparkles size={20} color="#ffffff" />
+              <Sparkles size={19} color="#ffffff" />
             </div>
             <div>
               <div style={{
                 fontSize: '1.18rem',
                 fontWeight: '800',
                 fontFamily: 'var(--font-heading)',
-                letterSpacing: '-0.02em',
-                background: 'linear-gradient(135deg, #0f172a 0%, #312e81 100%)',
+                letterSpacing: '-0.025em',
+                background: 'linear-gradient(135deg, #1e1b4b 0%, #7c3aed 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 lineHeight: 1.1
@@ -194,7 +202,7 @@ export default function Navbar({
           </div>
 
           {/* Divider */}
-          <div className="nav-divider" style={{ width: '1px', height: '24px', background: '#e2e8f0' }} />
+          <div className="nav-divider" style={{ width: '1px', height: '24px', background: '#e9e5ff' }} />
 
           {/* Workspace Switcher */}
           <div style={{ position: 'relative' }} ref={dropdownRef}>
@@ -205,32 +213,32 @@ export default function Navbar({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '7px',
-                padding: '5px 10px',
-                background: isWsOpen ? '#eef2ff' : '#f8fafc',
-                border: isWsOpen ? '1px solid #c7d2fe' : '1px solid #e2e8f0',
-                borderRadius: '8px',
+                padding: '6px 12px',
+                background: isWsOpen ? '#f5f3ff' : '#fbfaff',
+                border: isWsOpen ? '1px solid #c4b5fd' : '1px solid #e9e5ff',
+                borderRadius: '9999px',
                 cursor: 'pointer',
                 transition: 'all 0.2s',
-                color: '#1e293b'
+                color: '#1e1b4b'
               }}
               title="Switch Workspace / Multi-Tenancy"
             >
-              <Building2 size={14} color="#4f46e5" />
+              <Building2 size={13} color="#7c3aed" />
               <span style={{ fontSize: '0.78rem', fontWeight: '700', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {activeWorkspace?.name || 'Workspace'}
               </span>
               <span className="ws-tag-badge" style={{
                 fontSize: '0.6rem',
                 fontWeight: '700',
-                padding: '1px 5px',
-                borderRadius: '4px',
-                background: '#e0e7ff',
-                color: '#4338ca',
+                padding: '2px 6px',
+                borderRadius: '9999px',
+                background: '#f5f3ff',
+                color: '#7c3aed',
                 letterSpacing: '0.04em'
               }}>
                 PRO
               </span>
-              <ChevronDown size={12} color="#64748b" style={{ transform: isWsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+              <ChevronDown size={12} color="#8b85b4" style={{ transform: isWsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
             </button>
 
             {/* Dropdown Menu */}
@@ -504,30 +512,30 @@ export default function Navbar({
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '6px 12px',
+              padding: '7px 16px',
               background: isCopilotOpen 
-                ? '#3730a3' 
-                : 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)',
+                ? 'linear-gradient(135deg, #6d28d9 0%, #db2777 100%)' 
+                : 'linear-gradient(135deg, #7c3aed 0%, #ec4899 100%)',
               color: '#ffffff',
               border: 'none',
-              borderRadius: '9px',
+              borderRadius: '9999px',
               fontSize: '0.78rem',
               fontWeight: '700',
               cursor: 'pointer',
-              boxShadow: '0 4px 12px -2px rgba(79, 70, 229, 0.35)',
+              boxShadow: '0 4px 14px rgba(124, 58, 237, 0.35)',
               transition: 'all 0.2s ease',
               whiteSpace: 'nowrap'
             }}
             title="Open Conversational AI Copilot (Natural Language SQL & Analytics)"
           >
-            <Sparkles size={14} color="#fbbf24" />
+            <Sparkles size={14} color="#ffffff" />
             <span className="copilot-btn-text">Ask Copilot</span>
             <span style={{
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              background: '#22c55e',
-              boxShadow: '0 0 6px #22c55e'
+              background: '#ffffff',
+              boxShadow: '0 0 6px #ffffff'
             }} />
           </button>
 
@@ -536,19 +544,17 @@ export default function Navbar({
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            padding: '4px 10px',
+            padding: '4px 12px',
             background: '#ffffff',
-            border: '1px solid var(--border-color)',
+            border: '1px solid #e9e5ff',
             boxShadow: 'var(--shadow-sm)',
-            borderRadius: '8px'
+            borderRadius: '9999px'
           }}>
             <div style={{
               width: '26px',
               height: '26px',
               borderRadius: '50%',
-              background: isAdmin 
-                ? 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)'
-                : 'linear-gradient(135deg, #0284c7 0%, #06b6d4 100%)',
+              background: 'linear-gradient(135deg, #7c3aed 0%, #ec4899 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -565,13 +571,13 @@ export default function Navbar({
               </div>
               <div style={{ 
                 fontSize: '0.66rem', 
-                color: isAdmin ? '#7c3aed' : '#0284c7', 
+                color: '#7c3aed', 
                 fontWeight: '600',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '2px'
               }}>
-                {isAdmin ? <ShieldCheck size={10} /> : <UserCheck size={10} />}
+                {isAdmin ? <ShieldCheck size={10} color="#7c3aed" /> : <UserCheck size={10} color="#7c3aed" />}
                 <span>{roleTitle}</span>
               </div>
             </div>
@@ -585,13 +591,13 @@ export default function Navbar({
               display: 'flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '6px 10px',
-              borderRadius: '8px',
+              padding: '6px 14px',
+              borderRadius: '9999px',
               border: '1px solid #fecdd3',
               background: '#fff1f2',
               color: '#e11d48',
               fontSize: '0.78rem',
-              fontWeight: '600',
+              fontWeight: '700',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               whiteSpace: 'nowrap'
@@ -605,7 +611,7 @@ export default function Navbar({
               e.currentTarget.style.borderColor = '#fecdd3';
             }}
           >
-            <LogOut size={14} color="#e11d48" />
+            <LogOut size={13} color="#e11d48" />
             <span className="logout-btn-text">Log Out</span>
           </button>
 
@@ -617,17 +623,17 @@ export default function Navbar({
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '9px',
-              border: isTabsVisible ? '1px solid #cbd5e1' : 'none',
+              padding: '6px 14px',
+              borderRadius: '9999px',
+              border: isTabsVisible ? '1px solid #e9e5ff' : 'none',
               background: isTabsVisible 
-                ? '#f8fafc' 
-                : 'linear-gradient(135deg, #4f46e5 0%, #312e81 100%)',
-              color: isTabsVisible ? '#475569' : '#ffffff',
+                ? '#ffffff' 
+                : 'linear-gradient(135deg, #7c3aed 0%, #9333ea 100%)',
+              color: isTabsVisible ? '#4c477a' : '#ffffff',
               fontSize: '0.78rem',
               fontWeight: '700',
               cursor: 'pointer',
-              boxShadow: isTabsVisible ? 'none' : '0 4px 14px rgba(79, 70, 229, 0.35)',
+              boxShadow: isTabsVisible ? '0 1px 3px rgba(124, 58, 237, 0.05)' : '0 4px 14px rgba(124, 58, 237, 0.3)',
               transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
               whiteSpace: 'nowrap'
             }}

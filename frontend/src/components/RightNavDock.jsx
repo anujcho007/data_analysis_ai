@@ -38,7 +38,7 @@ export default function RightNavDock({
       desc: 'KPIs & table directory', 
       icon: LayoutDashboard,
       badge: null,
-      color: '#4f46e5'
+      color: '#7c3aed'
     },
     { 
       id: 'analytics', 
@@ -46,7 +46,7 @@ export default function RightNavDock({
       desc: 'Charts, aggregations & SQL', 
       icon: BarChart3,
       badge: 'BI',
-      color: '#0284c7'
+      color: '#ec4899'
     },
     { 
       id: 'predictive', 
@@ -54,7 +54,7 @@ export default function RightNavDock({
       desc: 'AutoML & Digital Twin', 
       icon: TrendingUp,
       badge: 'Twin AI',
-      color: '#7c3aed'
+      color: '#8b5cf6'
     },
     { 
       id: 'customers', 
@@ -62,7 +62,7 @@ export default function RightNavDock({
       desc: 'RFM cohorts & retention', 
       icon: UserCheck,
       badge: 'Growth',
-      color: '#0d9488'
+      color: '#d946ef'
     },
     { 
       id: 'campaigns', 
@@ -70,7 +70,7 @@ export default function RightNavDock({
       desc: 'Marketing attribution & Power BI', 
       icon: Megaphone,
       badge: 'Attribution',
-      color: '#e11d48'
+      color: '#f43f5e'
     },
     { 
       id: 'alerts', 
@@ -78,7 +78,7 @@ export default function RightNavDock({
       desc: 'Automated anomaly detection', 
       icon: ShieldAlert,
       badge: null,
-      color: '#e11d48'
+      color: '#f59e0b'
     },
     { 
       id: 'connectors', 
@@ -86,7 +86,7 @@ export default function RightNavDock({
       desc: 'PostgreSQL, MySQL, SQLite', 
       icon: Server,
       badge: 'Phase 2',
-      color: '#059669'
+      color: '#06b6d4'
     },
     { 
       id: 'upload', 
@@ -94,7 +94,7 @@ export default function RightNavDock({
       desc: 'Autonomous CSV ingestion', 
       icon: UploadCloud,
       badge: null,
-      color: '#d97706'
+      color: '#7c3aed'
     },
     { 
       id: 'schema', 
@@ -102,7 +102,7 @@ export default function RightNavDock({
       desc: 'Relationships & data explorer', 
       icon: Network,
       badge: null,
-      color: '#4f46e5'
+      color: '#9333ea'
     },
   ];
 
@@ -113,7 +113,7 @@ export default function RightNavDock({
       desc: 'Enterprise roles & RBAC',
       icon: Users,
       badge: 'Admin',
-      color: '#9333ea'
+      color: '#6366f1'
     });
   }
 
@@ -128,6 +128,16 @@ export default function RightNavDock({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onToggleVisible]);
+
+  // Auto-scroll active tab into view in dock
+  useEffect(() => {
+    if (activeTab) {
+      const activeEl = document.getElementById(`tab-btn-${activeTab}`);
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+  }, [activeTab]);
 
   // Handle Tab Click
   const handleItemClick = (id) => {
@@ -224,8 +234,19 @@ export default function RightNavDock({
             </button>
           </div>
 
-          {/* Drawer Items */}
-          <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+          {/* Drawer Items - scrollable & responsive */}
+          <div 
+            className="dock-tabs-scroll"
+            style={{ 
+              padding: '14px 16px', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '8px', 
+              flex: '1 1 auto',
+              minHeight: 0,
+              overflowY: 'auto'
+            }}
+          >
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -241,13 +262,13 @@ export default function RightNavDock({
                     gap: '12px',
                     padding: '12px 14px',
                     borderRadius: '12px',
-                    border: isActive ? '1px solid #c7d2fe' : '1px solid transparent',
-                    background: isActive ? 'linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%)' : '#ffffff',
+                    border: isActive ? '1px solid #ddd6fe' : '1px solid transparent',
+                    background: isActive ? '#f5f3ff' : '#ffffff',
                     cursor: 'pointer',
                     textAlign: 'left',
                     width: '100%',
                     transition: 'all 0.15s ease',
-                    boxShadow: isActive ? '0 4px 14px rgba(79, 70, 229, 0.12)' : '0 1px 3px rgba(15, 23, 42, 0.03)'
+                    boxShadow: isActive ? '0 4px 14px rgba(124, 58, 237, 0.12)' : '0 1px 3px rgba(15, 23, 42, 0.03)'
                   }}
                 >
                   <div style={{
@@ -339,285 +360,296 @@ export default function RightNavDock({
     <aside 
       className={`right-nav-dock ${isVisible ? 'is-visible' : 'is-hidden'}`}
       style={{
-        width: isVisible ? '280px' : '0px',
+        width: isVisible ? '290px' : '0px',
         opacity: isVisible ? 1 : 0,
         pointerEvents: isVisible ? 'auto' : 'none',
-        display: isVisible ? 'block' : 'none',
-        transition: 'width 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease',
-        overflow: 'hidden',
+        display: isVisible ? 'flex' : 'none',
+        flexDirection: 'column',
+        position: 'sticky',
+        top: '80px',
+        height: 'calc(100vh - 96px)',
+        maxHeight: 'calc(100vh - 96px)',
+        zIndex: 80,
+        transition: 'width 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease',
         flexShrink: 0
       }}
     >
-      <div style={{
-        width: '280px',
-        padding: '0 0 24px 0',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px'
-      }}>
-        {/* Navigation Dock Glass Card */}
-        <div className="glass-panel" style={{
-          padding: '14px',
-          background: 'rgba(255, 255, 255, 0.94)',
+      {/* Navigation Dock Glass Card */}
+      <div 
+        className="glass-panel" 
+        style={{
+          width: '290px',
+          height: '100%',
+          maxHeight: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          background: 'rgba(255, 255, 255, 0.95)',
           backdropFilter: 'blur(20px)',
           WebkitBackdropFilter: 'blur(20px)',
           border: '1px solid var(--border-color)',
-          borderRadius: '18px',
-          boxShadow: '0 8px 30px -4px rgba(15, 23, 42, 0.08)'
+          borderRadius: '20px',
+          boxShadow: '0 8px 30px -4px rgba(124, 58, 237, 0.08), 0 2px 8px rgba(0, 0, 0, 0.02)',
+          padding: '12px 10px',
+          boxSizing: 'border-box',
+          overflow: 'hidden'
+        }}
+      >
+        {/* Dock Header with Tab Controls */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '2px 4px 10px 4px',
+          borderBottom: '1px solid #f1f5f9',
+          marginBottom: '8px',
+          flexShrink: 0
         }}>
-          {/* Dock Header with Tab Controls */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '4px 6px 12px 6px',
-            borderBottom: '1px solid #f1f5f9',
-            marginBottom: '10px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{
-                width: '26px',
-                height: '26px',
-                borderRadius: '8px',
-                background: 'linear-gradient(135deg, #4f46e5 0%, #0284c7 100%)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)'
-              }}>
-                <Compass size={14} color="#ffffff" />
-              </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{
+              width: '26px',
+              height: '26px',
+              borderRadius: '8px',
+              background: 'linear-gradient(135deg, #7c3aed 0%, #ec4899 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 2px 8px rgba(124, 58, 237, 0.3)'
+            }}>
+              <Compass size={14} color="#ffffff" />
+            </div>
+            <div>
               <span style={{
                 fontSize: '0.8rem',
                 fontWeight: '800',
-                color: '#1e293b',
+                color: '#1e1b4b',
                 fontFamily: 'var(--font-heading)',
                 letterSpacing: '0.02em',
                 textTransform: 'uppercase'
               }}>
                 Workspace Tabs
               </span>
+              <div style={{ fontSize: '0.64rem', color: '#8b85b4', fontWeight: '600' }}>
+                {navItems.length} Studios Available
+              </div>
             </div>
-
-            {/* User Right to Hide Tabs button */}
-            <button
-              onClick={onToggleVisible}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 8px',
-                borderRadius: '6px',
-                border: '1px solid #e2e8f0',
-                background: '#f8fafc',
-                color: '#64748b',
-                fontSize: '0.72rem',
-                fontWeight: '600',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = '#eef2ff';
-                e.currentTarget.style.color = '#4338ca';
-                e.currentTarget.style.borderColor = '#c7d2fe';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = '#f8fafc';
-                e.currentTarget.style.color = '#64748b';
-                e.currentTarget.style.borderColor = '#e2e8f0';
-              }}
-              title="Hide navigation tabs to expand workspace (Ctrl+B)"
-            >
-              <span>Hide</span>
-              <ChevronRight size={13} />
-            </button>
           </div>
 
-          {/* Tab Items List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              const isUploadingTab = item.id === 'upload' && uploadStatus?.isUploading;
+          {/* User Right to Hide Tabs button */}
+          <button
+            onClick={onToggleVisible}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 8px',
+              borderRadius: '6px',
+              border: '1px solid #e9e5ff',
+              background: '#fbfaff',
+              color: '#8b85b4',
+              fontSize: '0.72rem',
+              fontWeight: '700',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = '#f5f3ff';
+              e.currentTarget.style.color = '#7c3aed';
+              e.currentTarget.style.borderColor = '#ddd6fe';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = '#fbfaff';
+              e.currentTarget.style.color = '#8b85b4';
+              e.currentTarget.style.borderColor = '#e9e5ff';
+            }}
+            title="Hide navigation tabs to expand workspace (Ctrl+B)"
+          >
+            <span>Hide</span>
+            <ChevronRight size={13} />
+          </button>
+        </div>
 
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleItemClick(item.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '9px 10px',
-                    borderRadius: '10px',
-                    border: isActive ? '1px solid #c7d2fe' : '1px solid transparent',
-                    background: isActive 
-                      ? 'linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(99, 102, 241, 0.04) 100%)' 
-                      : 'transparent',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    width: '100%',
-                    transition: 'all 0.18s ease',
-                    position: 'relative'
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.background = '#f8fafc';
-                      e.currentTarget.style.borderColor = '#e2e8f0';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.background = 'transparent';
-                      e.currentTarget.style.borderColor = 'transparent';
-                    }
-                  }}
-                >
-                  {/* Left Active Glow Bar */}
-                  {isActive && (
-                    <div style={{
-                      position: 'absolute',
-                      left: 0,
-                      top: '15%',
-                      bottom: '15%',
-                      width: '3px',
-                      borderRadius: '0 4px 4px 0',
-                      background: item.color,
-                      boxShadow: `0 0 8px ${item.color}`
-                    }} />
-                  )}
+        {/* Dynamic Scrollable Tab Items List - User Management & all studios clearly visible */}
+        <div 
+          className="dock-tabs-scroll"
+          style={{
+            flex: '1 1 auto',
+            minHeight: 0,
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            paddingRight: '3px'
+          }}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            const isUploadingTab = item.id === 'upload' && uploadStatus?.isUploading;
 
-                  {/* Icon Box */}
+            return (
+              <button
+                key={item.id}
+                id={`tab-btn-${item.id}`}
+                onClick={() => handleItemClick(item.id)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '7px 9px',
+                  borderRadius: '10px',
+                  border: isActive ? '1px solid #ddd6fe' : '1px solid transparent',
+                  background: isActive ? '#f5f3ff' : 'transparent',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  width: '100%',
+                  transition: 'all 0.16s ease',
+                  position: 'relative',
+                  flexShrink: 0
+                }}
+                onMouseEnter={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.background = '#fbfaff';
+                    e.currentTarget.style.borderColor = '#e9e5ff';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!isActive) {
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderColor = 'transparent';
+                  }
+                }}
+              >
+                {/* Left Active Glow Bar */}
+                {isActive && (
                   <div style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    background: isActive ? item.color : '#f1f5f9',
-                    color: isActive ? '#ffffff' : item.color,
+                    position: 'absolute',
+                    left: 0,
+                    top: '12%',
+                    bottom: '12%',
+                    width: '3px',
+                    borderRadius: '0 4px 4px 0',
+                    background: item.color,
+                    boxShadow: `0 0 8px ${item.color}`
+                  }} />
+                )}
+
+                {/* Icon Box */}
+                <div style={{
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  background: isActive ? item.color : '#f1f5f9',
+                  color: isActive ? '#ffffff' : item.color,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                  boxShadow: isActive ? `0 3px 8px ${item.color}35` : 'none'
+                }}>
+                  <Icon size={15} />
+                </div>
+
+                {/* Label & Description */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                    boxShadow: isActive ? `0 3px 10px ${item.color}35` : 'none'
+                    justifyContent: 'space-between',
+                    gap: '4px',
+                    lineHeight: 1.2
                   }}>
-                    <Icon size={16} />
-                  </div>
-
-                  {/* Label & Description */}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      lineHeight: 1.2
-                    }}>
-                      <span style={{
-                        fontSize: '0.82rem',
-                        fontWeight: isActive ? '700' : '600',
-                        color: isActive ? '#312e81' : '#1e293b',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
-                      }}>
-                        {item.label}
-                      </span>
-                      {item.badge && (
-                        <span style={{
-                          fontSize: '0.62rem',
-                          fontWeight: '700',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                          background: isActive ? '#e0e7ff' : '#f1f5f9',
-                          color: isActive ? '#4338ca' : '#64748b'
-                        }}>
-                          {item.badge}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{
-                      fontSize: '0.68rem',
-                      color: isActive ? '#6366f1' : 'var(--text-muted)',
-                      marginTop: '2px',
+                    <span style={{
+                      fontSize: '0.8rem',
+                      fontWeight: isActive ? '700' : '600',
+                      color: isActive ? '#312e81' : '#1e1b4b',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis'
                     }}>
-                      {item.desc}
-                    </div>
+                      {item.label}
+                    </span>
+                    {item.badge && (
+                      <span style={{
+                        fontSize: '0.62rem',
+                        fontWeight: '700',
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        background: isActive ? '#e0e7ff' : '#f1f5f9',
+                        color: isActive ? '#4338ca' : '#64748b',
+                        flexShrink: 0
+                      }}>
+                        {item.badge}
+                      </span>
+                    )}
                   </div>
+                  <div style={{
+                    fontSize: '0.66rem',
+                    color: isActive ? '#6366f1' : 'var(--text-muted)',
+                    marginTop: '2px',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }}>
+                    {item.desc}
+                  </div>
+                </div>
 
-                  {/* Live Upload Progress Indicator */}
-                  {isUploadingTab && (
-                    <span className="spinner" style={{ width: '12px', height: '12px', border: '1.5px solid #4f46e5', borderTopColor: 'transparent', borderRadius: '50%' }} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                {/* Live Upload Progress Indicator */}
+                {isUploadingTab && (
+                  <span className="spinner" style={{ width: '12px', height: '12px', border: '1.5px solid #4f46e5', borderTopColor: 'transparent', borderRadius: '50%' }} />
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-          {/* AI Copilot Quick Assist Banner */}
-          <div style={{
-            marginTop: '12px',
-            padding: '12px',
-            background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
-            borderRadius: '12px',
-            color: '#ffffff',
-            position: 'relative',
-            overflow: 'hidden'
-          }}>
-            <div style={{
-              position: 'absolute',
-              top: '-20px',
-              right: '-20px',
-              width: '80px',
-              height: '80px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, rgba(99, 102, 241, 0.4) 0%, transparent 70%)',
-              pointerEvents: 'none'
-            }} />
-            
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+        {/* Dock Footer with AI Copilot & Keyboard Tip */}
+        <div style={{
+          marginTop: '8px',
+          paddingTop: '8px',
+          borderTop: '1px solid #f1f5f9',
+          flexShrink: 0
+        }}>
+          {/* AI Copilot Compact Button */}
+          <button
+            onClick={onToggleCopilot}
+            style={{
+              width: '100%',
+              padding: '8px 10px',
+              borderRadius: '10px',
+              background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
+              color: '#ffffff',
+              border: 'none',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              boxShadow: '0 4px 12px rgba(30, 27, 75, 0.25)',
+              transition: 'all 0.18s ease'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = '0 6px 16px rgba(30, 27, 75, 0.35)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(30, 27, 75, 0.25)';
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Sparkles size={14} color="#fbbf24" />
-              <span style={{ fontSize: '0.78rem', fontWeight: '800', letterSpacing: '0.02em' }}>
-                AI Data Copilot
-              </span>
+              <span style={{ fontSize: '0.76rem', fontWeight: '700' }}>AI Data Copilot</span>
             </div>
-            <p style={{ fontSize: '0.69rem', color: '#c7d2fe', lineHeight: 1.4, marginBottom: '10px' }}>
-              Ask questions in natural language. Auto-generates SQL queries and analytics.
-            </p>
-            <button
-              onClick={onToggleCopilot}
-              style={{
-                width: '100%',
-                padding: '6px 10px',
-                background: 'rgba(255, 255, 255, 0.15)',
-                backdropFilter: 'blur(8px)',
-                border: '1px solid rgba(255, 255, 255, 0.25)',
-                borderRadius: '8px',
-                color: '#ffffff',
-                fontSize: '0.74rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                transition: 'background 0.15s ease'
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.25)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
-            >
-              <span>Launch Copilot</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
+            <ArrowRight size={13} color="#c7d2fe" />
+          </button>
 
           {/* Keyboard tip */}
           <div style={{
-            marginTop: '10px',
+            marginTop: '6px',
             textAlign: 'center',
-            fontSize: '0.67rem',
+            fontSize: '0.64rem',
             color: '#94a3b8',
             display: 'flex',
             alignItems: 'center',
@@ -629,8 +661,8 @@ export default function RightNavDock({
               background: '#f1f5f9',
               border: '1px solid #cbd5e1',
               borderRadius: '4px',
-              padding: '1px 5px',
-              fontSize: '0.65rem',
+              padding: '1px 4px',
+              fontSize: '0.62rem',
               fontFamily: 'var(--font-mono)',
               color: '#475569'
             }}>Ctrl+B</kbd>

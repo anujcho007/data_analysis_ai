@@ -5,8 +5,13 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 from app.services.deck_exporter import create_executive_pptx_deck
+from app.core.security import get_current_user
 
-router = APIRouter(prefix="/api/reports", tags=["Executive Reports & Decks"])
+router = APIRouter(
+    prefix="/api/reports",
+    tags=["Executive Reports & Decks"],
+    dependencies=[Depends(get_current_user)],
+)
 
 class DeckExportRequest(BaseModel):
     table_name: str

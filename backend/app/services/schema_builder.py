@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import engine
 from app.models.dataset import DatasetMetadata
 from app.config import UPLOAD_DIR
+from app.services.sql_security import open_readonly_connection, restrict_to_tables
 
 def find_primary_key_candidate(schema_info: List[Dict[str, Any]]) -> Optional[str]:
     """Find the best primary key candidate (100% unique, 0 nulls)."""
@@ -68,7 +69,10 @@ def save_dataframe_to_warehouse(
             pass
     engine.dispose()
 
-    sanitized_tbl = re.sub(r'[^a-zA-Z0-9_]', '', table_name)
+    # Never overwrite a table owned by another workspace (may return a suffixed name)
+    from app.core.workspace import claim_table_name
+    sanitized_tbl = claim_table_name(re.sub(r'[^a-zA-Z0-9_]', '', table_name), db)
+    table_name = sanitized_tbl
     with sqlite3.connect(DB_PATH.as_posix(), timeout=60) as raw_conn:
         raw_conn.execute("PRAGMA busy_timeout = 60000")
         raw_conn.execute("PRAGMA journal_mode = WAL")
@@ -160,15 +164,13 @@ def check_value_intersection(conn, table1: str, col1: str, table2: str, col2: st
         return False
 
 
-_STAR_SCHEMA_CACHE = None
-_STAR_SCHEMA_CACHE_TIMESTAMP = 0
+# Per-workspace cache: {workspace_id: (timestamp, relationships)}
+_STAR_SCHEMA_CACHE: Dict[Any, Tuple[float, List[Dict[str, Any]]]] = {}
 
 
 def invalidate_star_schema_cache():
-    """Invalidate in-memory Star Schema relationships cache."""
-    global _STAR_SCHEMA_CACHE, _STAR_SCHEMA_CACHE_TIMESTAMP
-    _STAR_SCHEMA_CACHE = None
-    _STAR_SCHEMA_CACHE_TIMESTAMP = 0
+    """Invalidate the in-memory Star Schema relationships cache (all workspaces)."""
+    _STAR_SCHEMA_CACHE.clear()
 
 
 def detect_star_schema_relationships(db: Session, force_refresh: bool = False) -> List[Dict[str, Any]]:
@@ -177,10 +179,12 @@ def detect_star_schema_relationships(db: Session, force_refresh: bool = False) -
     Uses high-speed in-memory caching and optimized structural heuristics to avoid
     costly full-table scans on datasets with millions of rows.
     """
-    global _STAR_SCHEMA_CACHE, _STAR_SCHEMA_CACHE_TIMESTAMP
+    from app.core.workspace import current_workspace_id
+    cache_key = current_workspace_id(db)
     now = time.time()
-    if not force_refresh and _STAR_SCHEMA_CACHE is not None and (now - _STAR_SCHEMA_CACHE_TIMESTAMP < 600):
-        return _STAR_SCHEMA_CACHE
+    cached = _STAR_SCHEMA_CACHE.get(cache_key)
+    if not force_refresh and cached is not None and (now - cached[0] < 600):
+        return cached[1]
 
     db.commit()
     datasets = db.query(DatasetMetadata).all()
@@ -299,8 +303,7 @@ def detect_star_schema_relationships(db: Session, force_refresh: bool = False) -
             seen.add(key)
             unique_rels.append(rel)
 
-    _STAR_SCHEMA_CACHE = unique_rels
-    _STAR_SCHEMA_CACHE_TIMESTAMP = time.time()
+    _STAR_SCHEMA_CACHE[cache_key] = (time.time(), unique_rels)
     return unique_rels
 
 def generate_dynamic_sample_queries(db: Session, table_name: Optional[str] = None) -> List[Dict[str, str]]:
@@ -373,15 +376,19 @@ def get_table_data_preview(table_name: str, limit: int = 50, offset: int = 0, se
             "rows": df.to_dict(orient="records")
         }
 
-def run_sql_query(query: str) -> Dict[str, Any]:
-    """Execute analytical SQL query on the warehouse."""
+def run_sql_query(query: str, allowed_tables: Optional[set] = None) -> Dict[str, Any]:
+    """Execute analytical SQL query on the warehouse (read-only; optionally limited to `allowed_tables`)."""
     clean_query = query.strip()
     if not clean_query.upper().startswith("SELECT") and not clean_query.upper().startswith("WITH"):
         raise ValueError("Only SELECT or WITH analytical queries are permitted.")
 
     start_time = time.time()
-    with engine.connect() as conn:
-        df = pd.read_sql(text(clean_query), conn)
+    # Read-only connection: the SQLite engine itself refuses writes (guardrail layer 5)
+    conn = open_readonly_connection()
+    try:
+        if allowed_tables is not None:
+            restrict_to_tables(conn, allowed_tables)
+        df = pd.read_sql(clean_query, conn)
         df = df.where(pd.notnull(df), None)
 
         # Make column names unique for joins with identical column names
@@ -404,73 +411,67 @@ def run_sql_query(query: str) -> Dict[str, Any]:
             "row_count": len(df),
             "execution_time_ms": exec_time
         }
+    finally:
+        conn.close()
 
 def drop_all_warehouse_tables(db: Session = None):
     """
-    Drops all user-created warehouse tables and clears DatasetMetadata.
-    Preserves system tables ('users', 'dataset_metadata', 'sqlite_sequence').
-    Uses direct autocommit connection to completely avoid SQLite transaction lock conflicts.
+    Drops warehouse tables and their DatasetMetadata.
+    - With an active workspace (normal API requests): only that workspace's tables.
+    - Without a workspace context (system maintenance): every non-system table.
+    Uses a direct autocommit connection to avoid SQLite transaction lock conflicts.
     """
     import sqlite3
     from app.config import DB_PATH
-    from app.core.database import engine
+    from app.core.database import engine, SessionLocal
+    from app.core.workspace import current_workspace_id
     reserved = {
         "users", "dataset_metadata", "sqlite_sequence", "sqlite_master", "sqlite_temp_master",
         "alert_rules", "alert_history", "workspaces", "workspace_members", "database_connections"
     }
 
-    if db:
-        try:
-            db.commit()
-        except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-
-    # Force release any pooled SQLAlchemy connections before raw DDL execution
-    engine.dispose()
-
-    # Direct raw SQLite in autocommit mode (isolation_level=None)
-    # Autocommit mode is required for DDL in SQLite to avoid lock escalation failures
+    own_session = db is None
+    session = db or SessionLocal()
     try:
-        with sqlite3.connect(DB_PATH.as_posix(), timeout=60, isolation_level=None) as raw_conn:
-            raw_conn.execute("PRAGMA busy_timeout = 60000")
-            cursor = raw_conn.cursor()
-            cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
-            tables_to_drop = [
-                re.sub(r'[^a-zA-Z0-9_]', '', row[0])
-                for row in cursor.fetchall()
-                if row[0].lower() not in reserved
-            ]
-            for clean_tbl in tables_to_drop:
-                if clean_tbl and clean_tbl.lower() not in reserved:
-                    try:
-                        cursor.execute(f'DROP TABLE IF EXISTS "{clean_tbl}"')
-                    except Exception:
-                        pass
-            cursor.close()
-    except Exception:
-        pass
-
-    # Clear DatasetMetadata records
-    if db:
         try:
-            db.query(DatasetMetadata).delete()
-            db.commit()
+            session.commit()
         except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-    else:
-        from app.core.database import SessionLocal
-        with SessionLocal() as s:
-            try:
-                s.query(DatasetMetadata).delete()
-                s.commit()
-            except Exception:
-                s.rollback()
+            session.rollback()
+
+        workspace_scoped = current_workspace_id(session) is not None
+        # Auto-scoped to the active workspace by the ORM hook
+        scoped_tables = [name for (name,) in session.query(DatasetMetadata.table_name).all()]
+
+        # Force release any pooled SQLAlchemy connections before raw DDL execution
+        engine.dispose()
+
+        try:
+            with sqlite3.connect(DB_PATH.as_posix(), timeout=60, isolation_level=None) as raw_conn:
+                raw_conn.execute("PRAGMA busy_timeout = 60000")
+                raw_conn.execute("PRAGMA foreign_keys = OFF")
+                cursor = raw_conn.cursor()
+                if workspace_scoped:
+                    candidates = scoped_tables
+                else:
+                    cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                    candidates = [row[0] for row in cursor.fetchall()]
+                for tbl in candidates:
+                    clean_tbl = re.sub(r'[^a-zA-Z0-9_]', '', tbl)
+                    if clean_tbl and clean_tbl.lower() not in reserved:
+                        try:
+                            cursor.execute(f'DROP TABLE IF EXISTS "{clean_tbl}"')
+                        except Exception:
+                            pass
+                cursor.close()
+        except Exception:
+            pass
+
+        try:
+            session.query(DatasetMetadata).delete(synchronize_session=False)
+            session.commit()
+        except Exception:
+            session.rollback()
+    finally:
+        if own_session:
+            session.close()
     invalidate_star_schema_cache()
-
-

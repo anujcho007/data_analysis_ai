@@ -6,13 +6,19 @@ import pandas as pd
 import re
 
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.services.customer_intelligence import (
     detect_customer_columns,
     compute_rfm_segmentation,
     compute_cohort_retention
 )
 
-router = APIRouter(prefix="/api/customers", tags=["Customer 360 & Growth Studio"])
+router = APIRouter(
+    prefix="/api/customers",
+    tags=["Customer 360 & Growth Studio"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class RFMRequest(BaseModel):
     table_name: str
@@ -33,6 +39,7 @@ def get_customer_candidates(table_name: str, db: Session = Depends(get_db)):
     """
     Auto-discovers recommended customer ID, transaction date, and revenue columns.
     """
+    require_workspace_table(db, table_name)
     sanitized_table = re.sub(r'[^a-zA-Z0-9_]', '', table_name)
     try:
         query = f'SELECT * FROM "{sanitized_table}" LIMIT 1000'
@@ -66,6 +73,7 @@ def run_rfm_analysis(req: RFMRequest, db: Session = Depends(get_db)):
     """
     Executes RFM segmentation analysis and generates behavioral customer profiles.
     """
+    require_workspace_table(db, req.table_name)
     sanitized_table = re.sub(r'[^a-zA-Z0-9_]', '', req.table_name)
     try:
         limit_val = min(req.sample_limit or 100000, 250000)
@@ -130,6 +138,7 @@ def run_cohort_retention(req: CohortRequest, db: Session = Depends(get_db)):
     """
     Computes monthly cohort retention heatmap matrix.
     """
+    require_workspace_table(db, req.table_name)
     sanitized_table = re.sub(r'[^a-zA-Z0-9_]', '', req.table_name)
     try:
         limit_val = min(req.sample_limit or 100000, 250000)

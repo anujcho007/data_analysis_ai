@@ -4,15 +4,85 @@ import json
 import base64
 import os
 import time
+import logging
 import secrets
 from typing import Optional
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Security, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
+from app.config import IS_PRODUCTION, SECRET_KEY_FILE
 from app.core.database import get_db
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dataforge-ai-secret-key-super-secure-2026-auth")
+logger = logging.getLogger("dataforge.security")
+
+MIN_SECRET_KEY_LENGTH = 32
+
+
+def _load_secret_key() -> str:
+    """
+    Resolve the token-signing key.
+    - SECRET_KEY env var always wins (must be >= 32 chars).
+    - Production: a missing SECRET_KEY is a hard startup error.
+    - Development: a random key is generated once and persisted to storage/.secret_key,
+      so sessions survive restarts without a hardcoded key living in source control.
+    """
+    env_key = os.getenv("SECRET_KEY", "").strip()
+    if env_key:
+        if len(env_key) < MIN_SECRET_KEY_LENGTH:
+            raise RuntimeError(f"SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters long.")
+        return env_key
+
+    if IS_PRODUCTION:
+        raise RuntimeError(
+            "SECRET_KEY environment variable is required when DATAFORGE_ENV=production. "
+            "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+
+    if SECRET_KEY_FILE.exists():
+        file_key = SECRET_KEY_FILE.read_text(encoding="utf-8").strip()
+        if len(file_key) >= MIN_SECRET_KEY_LENGTH:
+            return file_key
+
+    new_key = secrets.token_urlsafe(48)
+    SECRET_KEY_FILE.write_text(new_key, encoding="utf-8")
+    logger.warning("SECRET_KEY not set; generated a development key at %s", SECRET_KEY_FILE)
+    return new_key
+
+
+SECRET_KEY = _load_secret_key()
 security_bearer = HTTPBearer(auto_error=False)
+
+# ---------------------------------------------------------------------------
+# Encryption at rest for stored credentials (e.g. remote database passwords)
+# ---------------------------------------------------------------------------
+_ENCRYPTED_PREFIX = "enc:v1:"
+_fernet = Fernet(base64.urlsafe_b64encode(
+    hashlib.sha256(f"dataforge-credential-encryption:{SECRET_KEY}".encode("utf-8")).digest()
+))
+
+
+def is_encrypted_secret(value: Optional[str]) -> bool:
+    return bool(value) and value.startswith(_ENCRYPTED_PREFIX)
+
+
+def encrypt_secret(plain: Optional[str]) -> Optional[str]:
+    """Encrypt a credential for storage. Empty values and already-encrypted values pass through."""
+    if not plain or is_encrypted_secret(plain):
+        return plain
+    return _ENCRYPTED_PREFIX + _fernet.encrypt(plain.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(stored: Optional[str]) -> Optional[str]:
+    """Decrypt a stored credential. Legacy plaintext values (no prefix) are returned unchanged."""
+    if not is_encrypted_secret(stored):
+        return stored
+    try:
+        return _fernet.decrypt(stored[len(_ENCRYPTED_PREFIX):].encode("utf-8")).decode("utf-8")
+    except InvalidToken:
+        raise ValueError(
+            "Stored credential could not be decrypted (SECRET_KEY changed?). Please re-save this connection."
+        )
 
 def hash_password(password: str) -> str:
     """Hash a password using PBKDF2-HMAC-SHA256 with a unique salt."""

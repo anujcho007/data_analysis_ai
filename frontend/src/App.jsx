@@ -64,7 +64,9 @@ import {
   fetchRelationships, 
   fetchCurrentUser, 
   logoutUser, 
-  getStoredToken 
+  getStoredToken,
+  setActiveWorkspaceId,
+  WORKSPACE_CHANGED_EVENT
 } from './api/client';
 import { Sparkles, CheckCircle2, Loader2, ArrowRight, X } from 'lucide-react';
 
@@ -163,6 +165,15 @@ export default function App() {
     checkAuth();
   }, []);
 
+  // Every API call is scoped to the active workspace, so reload whenever it changes
+  useEffect(() => {
+    const onWorkspaceChanged = () => {
+      if (getStoredToken()) loadAllData();
+    };
+    window.addEventListener(WORKSPACE_CHANGED_EVENT, onWorkspaceChanged);
+    return () => window.removeEventListener(WORKSPACE_CHANGED_EVENT, onWorkspaceChanged);
+  }, []);
+
   const loadAllData = async () => {
     try {
       const [statsData, tablesData, relsData] = await Promise.all([
@@ -197,7 +208,7 @@ export default function App() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      // Calls backend /api/auth/logout which drops all user tables from SQLite
+      // Notifies backend /api/auth/logout and discards the stored token (warehouse data is kept)
       await logoutUser();
     } catch (err) {
       console.error('Error during logout:', err);
@@ -476,7 +487,8 @@ export default function App() {
             activeWorkspace={activeWorkspace}
             onWorkspaceChanged={(ws) => {
               setActiveWorkspace(ws);
-              loadAllData();
+              // Broadcasts WORKSPACE_CHANGED_EVENT -> data reload below + Navbar sync
+              setActiveWorkspaceId(ws?.id);
             }}
           />
         )}

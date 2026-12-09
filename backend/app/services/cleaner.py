@@ -400,6 +400,9 @@ def stream_clean_large_csv_to_warehouse(
 
     # 2. Phase 2: Prepare SQLite connection and table
     clean_table = "".join(c for c in table_name if c.isalnum() or c == "_")
+    # Never overwrite a table owned by another workspace (may return a suffixed name)
+    from app.core.workspace import claim_table_name
+    clean_table = claim_table_name(clean_table)
     
     # Release any active SQLAlchemy pool connections so the SQLite file is completely unlocked on Windows
     if db is not None:

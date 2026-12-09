@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 import shutil
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.config import UPLOAD_DIR
 from app.services.cleaner import (
     read_csv_from_path,
@@ -23,12 +26,35 @@ from app.services.schema_builder import (
 )
 from app.services.prompt_generator import generate_prompts_for_table
 
-router = APIRouter(prefix="/api/upload", tags=["CSV Upload & Ingestion"])
+router = APIRouter(
+    prefix="/api/upload",
+    tags=["CSV Upload & Ingestion"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 RESERVED_TABLES = {
     "users", "dataset_metadata", "sqlite_sequence", "sqlite_master", "sqlite_temp_master",
     "alert_rules", "alert_history", "workspaces", "workspace_members", "database_connections"
 }
+
+_UPLOAD_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def safe_upload_filename(filename: Optional[str]) -> str:
+    """Strip any client-supplied directory components so uploads can never escape UPLOAD_DIR."""
+    name = os.path.basename((filename or "").replace("\\", "/"))
+    name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).strip(" .")
+    return name[:200] or "dataset.csv"
+
+
+def safe_upload_id(upload_id: str) -> str:
+    if not upload_id or not _UPLOAD_ID_RE.match(upload_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid upload_id (letters, digits, '-' and '_' only, max 64 chars)."
+        )
+    return upload_id
+
 
 def sanitize_table_name(filename: str) -> str:
     """Extract and sanitize filename into a clean SQL table name."""
@@ -109,8 +135,9 @@ async def upload_multiple_csv(
 
     # 1. Asynchronously stream uploaded files directly to disk without blocking event loop
     async def save_one_file(file: UploadFile) -> Tuple[str, Path]:
-        filename = file.filename or "dataset.csv"
-        raw_path = UPLOAD_DIR / filename
+        filename = safe_upload_filename(file.filename)
+        # Unique on-disk name so concurrent uploads (any workspace) never clobber each other
+        raw_path = UPLOAD_DIR / f"{uuid.uuid4().hex}_{filename}"
         try:
             await file.seek(0)
         except Exception:
@@ -244,7 +271,7 @@ async def upload_file_chunk(
     Receives and writes an individual binary chunk (e.g. 20MB) to disk.
     Allows arbitrary multi-gigabyte files to be uploaded with zero memory pressure.
     """
-    chunk_dir = UPLOAD_DIR / "chunks" / upload_id
+    chunk_dir = UPLOAD_DIR / "chunks" / safe_upload_id(upload_id)
     chunk_dir.mkdir(parents=True, exist_ok=True)
     part_path = chunk_dir / f"part_{chunk_index:05d}"
 
@@ -274,7 +301,9 @@ async def complete_chunk_upload(
     Assembles all uploaded chunks in sorted order, stream-cleans the assembled file
     directly into SQLite warehouse, and detects Star Schema relationships.
     """
-    chunk_dir = UPLOAD_DIR / "chunks" / req.upload_id
+    upload_id = safe_upload_id(req.upload_id)
+    safe_filename = safe_upload_filename(req.filename)
+    chunk_dir = UPLOAD_DIR / "chunks" / upload_id
     if not chunk_dir.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -289,7 +318,7 @@ async def complete_chunk_upload(
         )
 
     # 1. Stream-concatenate all binary chunks into the final destination CSV file
-    final_path = UPLOAD_DIR / req.filename
+    final_path = UPLOAD_DIR / f"{upload_id}_{safe_filename}"
     with open(final_path, "wb") as outfile:
         for part in part_files:
             with open(part, "rb") as infile:
@@ -298,7 +327,7 @@ async def complete_chunk_upload(
     # 2. Cleanup chunk parts directory to immediately reclaim disk space
     shutil.rmtree(chunk_dir, ignore_errors=True)
 
-    table_name = sanitize_table_name(req.filename)
+    table_name = sanitize_table_name(safe_filename)
 
     # 3. Stream-clean and ingest directly into warehouse using worker thread
     def _run_stream_ingestion():

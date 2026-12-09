@@ -14,13 +14,13 @@ export default function FloatingNavTrigger({ isVisible, onToggle, activeTabTitle
         top: '50%',
         transform: 'translateY(-50%)',
         zIndex: 8900,
-        background: 'linear-gradient(135deg, #4f46e5 0%, #312e81 100%)',
+        background: 'linear-gradient(135deg, #7c3aed 0%, #ec4899 100%)',
         color: '#ffffff',
-        border: '1px solid rgba(255, 255, 255, 0.25)',
+        border: '1px solid rgba(255, 255, 255, 0.35)',
         borderRight: 'none',
         borderRadius: '14px 0 0 14px',
         padding: '12px 10px 12px 8px',
-        boxShadow: '-4px 8px 24px -2px rgba(79, 70, 229, 0.45)',
+        boxShadow: '-4px 8px 24px -2px rgba(124, 58, 237, 0.45)',
         cursor: 'pointer',
         display: 'flex',
         flexDirection: 'column',
@@ -32,11 +32,11 @@ export default function FloatingNavTrigger({ isVisible, onToggle, activeTabTitle
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.transform = 'translateY(-50%) translateX(-4px)';
-        e.currentTarget.style.boxShadow = '-6px 10px 30px rgba(79, 70, 229, 0.6)';
+        e.currentTarget.style.boxShadow = '-6px 10px 30px rgba(236, 72, 153, 0.6)';
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.transform = 'translateY(-50%)';
-        e.currentTarget.style.boxShadow = '-4px 8px 24px -2px rgba(79, 70, 229, 0.45)';
+        e.currentTarget.style.boxShadow = '-4px 8px 24px -2px rgba(124, 58, 237, 0.45)';
       }}
       title="Show Navigation Tabs (Ctrl+B)"
     >
