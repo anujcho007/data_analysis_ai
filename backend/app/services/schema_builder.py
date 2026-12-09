@@ -475,3 +475,29 @@ def drop_all_warehouse_tables(db: Session = None):
         if own_session:
             session.close()
     invalidate_star_schema_cache()
+
+
+def prune_orphaned_dataset_metadata() -> List[str]:
+    """
+    Remove DatasetMetadata rows whose physical warehouse table no longer exists
+    (e.g. left behind when a past cleanup dropped tables but failed to clear metadata).
+    Such rows show up in the UI but every preview/query on them fails.
+    Runs across all workspaces (startup maintenance). Returns the pruned table names.
+    """
+    from app.core.database import SessionLocal
+
+    with engine.connect() as conn:
+        physical = {
+            row[0] for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
+        }
+
+    pruned: List[str] = []
+    with SessionLocal() as s:
+        for meta in s.query(DatasetMetadata).all():
+            if meta.table_name not in physical:
+                pruned.append(meta.table_name)
+                s.delete(meta)
+        if pruned:
+            s.commit()
+            invalidate_star_schema_cache()
+    return pruned

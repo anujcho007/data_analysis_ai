@@ -191,3 +191,20 @@ def test_invalid_workspace_header(env):
     c = env["client"]
     assert c.get("/api/tables", headers={**env["alice"], "X-Workspace-Id": "abc"}).status_code == 400
     assert c.get("/api/tables", headers={**env["alice"], "X-Workspace-Id": "999999"}).status_code == 404
+
+
+def test_prune_orphaned_metadata_removes_only_missing_tables(env):
+    from app.models.dataset import DatasetMetadata
+    from app.services.schema_builder import prune_orphaned_dataset_metadata
+
+    ghost = f"ghost_{uuid.uuid4().hex[:6]}"
+    with SessionLocal() as s:
+        s.add(DatasetMetadata(table_name=ghost, original_filename="ghost.csv", workspace_id=env["ws_a"]))
+        s.commit()
+
+    pruned = prune_orphaned_dataset_metadata()
+    assert ghost in pruned
+    assert env["table"] not in pruned  # real table untouched
+    assert env["table"] in table_names(env, env["alice"], env["ws_a"])
+    with SessionLocal() as s:
+        assert s.query(DatasetMetadata).filter(DatasetMetadata.table_name == ghost).first() is None
