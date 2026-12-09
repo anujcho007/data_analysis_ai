@@ -7,6 +7,8 @@ import pandas as pd
 import numpy as np
 
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.services.predictive_engine import (
     detect_predictive_columns,
     fit_time_series_forecast,
@@ -14,7 +16,11 @@ from app.services.predictive_engine import (
     generate_prescriptive_client_recommendations
 )
 
-router = APIRouter(prefix="/api/predictive", tags=["Predictive AI Studio"])
+router = APIRouter(
+    prefix="/api/predictive",
+    tags=["Predictive AI Studio"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class ForecastRequest(BaseModel):
     table_name: str
@@ -28,6 +34,7 @@ def get_predictive_candidates(table_name: str, db: Session = Depends(get_db)):
     """
     Auto-discovers recommended date, metric, and item columns for predictive analytics.
     """
+    table_name = require_workspace_table(db, table_name).table_name
     # Fetch sample rows from warehouse
     try:
         query = f'SELECT * FROM "{table_name}" LIMIT 500'
@@ -62,6 +69,7 @@ def generate_forecast_and_recommendations(req: ForecastRequest, db: Session = De
     4. Diagnoses lagging/low-performing items and computes revenue gap
     5. Generates client prescriptive recommendations
     """
+    require_workspace_table(db, req.table_name)
     try:
         query = f'SELECT * FROM "{req.table_name}"'
         df = pd.read_sql_query(query, con=db.connection())
@@ -197,6 +205,7 @@ def simulate_business_scenarios(req: SimulationRequest, db: Session = Depends(ge
     """
     Executes Digital Twin Monte Carlo business scenario simulation across stochastic economic paths.
     """
+    require_workspace_table(db, req.table_name)
     try:
         results = run_digital_twin_simulation(
             db=db,

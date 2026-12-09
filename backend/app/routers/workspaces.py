@@ -6,9 +6,32 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 
-router = APIRouter(prefix="/api/workspaces", tags=["Multi-Tenant Workspaces"])
+VALID_MEMBER_ROLES = {"owner", "admin", "analyst", "viewer"}
+
+
+def _require_access(db: Session, user, workspace_id: int) -> str:
+    from app.core.workspace import workspace_role
+    role = workspace_role(db, user, workspace_id)
+    if role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this workspace.")
+    return role
+
+
+def _require_manager(db: Session, user, workspace_id: int) -> None:
+    from app.core.workspace import can_manage_workspace
+    _require_access(db, user, workspace_id)
+    if not can_manage_workspace(db, user, workspace_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only workspace owners/admins can do this.")
+
+router = APIRouter(
+    prefix="/api/workspaces",
+    tags=["Multi-Tenant Workspaces"],
+    dependencies=[Depends(get_current_user)],
+)
 
 class CreateWorkspaceRequest(BaseModel):
     name: str
@@ -31,10 +54,14 @@ def seed_default_workspace(db: Session) -> Workspace:
     return default_ws
 
 @router.get("")
-def list_workspaces(db: Session = Depends(get_db)):
-    """List all available workspaces."""
+def list_workspaces(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """List the workspaces the current user can access (global admins see all)."""
     seed_default_workspace(db)
-    workspaces = db.query(Workspace).order_by(Workspace.created_at.asc()).all()
+    query = db.query(Workspace)
+    if current_user.role != "admin":
+        member_ws_ids = [m.workspace_id for m in db.query(WorkspaceMember).filter(WorkspaceMember.user_id == current_user.id).all()]
+        query = query.filter(Workspace.id.in_(set(member_ws_ids) | {1}))
+    workspaces = query.order_by(Workspace.created_at.asc()).all()
     results = []
     for ws in workspaces:
         member_count = db.query(WorkspaceMember).filter(WorkspaceMember.workspace_id == ws.id).count()
@@ -49,7 +76,7 @@ def list_workspaces(db: Session = Depends(get_db)):
     return results
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_workspace(req: CreateWorkspaceRequest, db: Session = Depends(get_db)):
+def create_workspace(req: CreateWorkspaceRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Create a new isolated organization workspace."""
     if not req.name or not req.name.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Workspace name is required.")
@@ -74,6 +101,10 @@ def create_workspace(req: CreateWorkspaceRequest, db: Session = Depends(get_db))
     db.commit()
     db.refresh(ws)
 
+    # The creator owns the new workspace
+    db.add(WorkspaceMember(workspace_id=ws.id, user_id=current_user.id, role="owner", joined_at=datetime.utcnow()))
+    db.commit()
+
     return {
         "id": ws.id,
         "name": ws.name,
@@ -84,14 +115,29 @@ def create_workspace(req: CreateWorkspaceRequest, db: Session = Depends(get_db))
     }
 
 @router.delete("/{workspace_id}")
-def delete_workspace(workspace_id: int, db: Session = Depends(get_db)):
-    """Delete an organization workspace (except primary default workspace)."""
+def delete_workspace(workspace_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Delete an organization workspace (except primary default workspace). Owners/admins only."""
+    from app.core.workspace import SKIP_SCOPE_OPTION
+    from app.models.dataset import DatasetMetadata
     if workspace_id == 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete default primary workspace.")
     
     ws = db.query(Workspace).filter(Workspace.id == workspace_id).first()
     if not ws:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found.")
+    _require_manager(db, current_user, workspace_id)
+
+    table_count = (
+        db.query(DatasetMetadata)
+        .execution_options(**{SKIP_SCOPE_OPTION: True})
+        .filter(DatasetMetadata.workspace_id == workspace_id)
+        .count()
+    )
+    if table_count:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Workspace '{ws.name}' still contains {table_count} table(s). Delete them first."
+        )
         
     db.delete(ws)
     db.commit()
@@ -103,9 +149,9 @@ class AddMemberRequest(BaseModel):
     role: str = "analyst"
 
 @router.get("/{workspace_id}/members")
-def list_workspace_members(workspace_id: int, db: Session = Depends(get_db)):
-    """List all members of a workspace."""
-    from app.models.user import User
+def list_workspace_members(workspace_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """List all members of a workspace (requires access to it)."""
+    _require_access(db, current_user, workspace_id)
     members = db.query(WorkspaceMember).filter(WorkspaceMember.workspace_id == workspace_id).all()
     results = []
     for m in members:
@@ -122,12 +168,14 @@ def list_workspace_members(workspace_id: int, db: Session = Depends(get_db)):
     return results
 
 @router.post("/{workspace_id}/members", status_code=status.HTTP_201_CREATED)
-def add_workspace_member(workspace_id: int, req: AddMemberRequest, db: Session = Depends(get_db)):
-    """Add a user as a member of a workspace."""
-    from app.models.user import User
+def add_workspace_member(workspace_id: int, req: AddMemberRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Add a user as a member of a workspace (owners/admins only)."""
     ws = db.query(Workspace).filter(Workspace.id == workspace_id).first()
     if not ws:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found.")
+    _require_manager(db, current_user, workspace_id)
+    if (req.role or "analyst") not in VALID_MEMBER_ROLES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Role must be one of: {', '.join(sorted(VALID_MEMBER_ROLES))}.")
         
     user = None
     if req.user_id:
@@ -161,8 +209,9 @@ def add_workspace_member(workspace_id: int, req: AddMemberRequest, db: Session =
     return {"id": member.id, "message": "Member added successfully.", "user_id": user.id, "role": member.role}
 
 @router.delete("/{workspace_id}/members/{member_id}")
-def remove_workspace_member(workspace_id: int, member_id: int, db: Session = Depends(get_db)):
-    """Remove a user from workspace."""
+def remove_workspace_member(workspace_id: int, member_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Remove a user from workspace (owners/admins only)."""
+    _require_manager(db, current_user, workspace_id)
     member = db.query(WorkspaceMember).filter(
         WorkspaceMember.id == member_id,
         WorkspaceMember.workspace_id == workspace_id

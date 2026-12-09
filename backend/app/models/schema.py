@@ -24,6 +24,12 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
+class RegisterRequest(BaseModel):
+    username: str
+    email: EmailStr
+    password: str
+    full_name: Optional[str] = None
+
 class AuthResponse(BaseModel):
     token: str
     user: UserResponse

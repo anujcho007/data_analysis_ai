@@ -11,7 +11,17 @@ backend_path = Path(__file__).resolve().parent.parent
 if str(backend_path) not in sys.path:
     sys.path.insert(0, str(backend_path))
 
+# Isolate the whole test session from the developer's real warehouse, uploads and secret key
+import tempfile
+os.environ.setdefault("DATAFORGE_STORAGE_DIR", tempfile.mkdtemp(prefix="dataforge_test_storage_"))
+os.environ.setdefault("DATAFORGE_ENV", "development")
+
 from app.core.database import Base
+from app.models.user import User
+from app.models.dataset import DatasetMetadata
+from app.models.workspace import Workspace, WorkspaceMember
+from app.models.alert import AlertRule, AlertHistory
+from app.models.connector import DatabaseConnection
 
 @pytest.fixture
 def in_memory_db():

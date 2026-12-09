@@ -5,6 +5,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import get_current_user, encrypt_secret, decrypt_secret
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.models.connector import DatabaseConnection
 from app.services.db_connector import (
     test_remote_database,
@@ -12,7 +14,11 @@ from app.services.db_connector import (
     sync_table_to_warehouse
 )
 
-router = APIRouter(prefix="/api/connectors", tags=["Database Connectors & Live Sync"])
+router = APIRouter(
+    prefix="/api/connectors",
+    tags=["Database Connectors & Live Sync"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class TestConnectionRequest(BaseModel):
     db_type: str
@@ -44,11 +50,9 @@ class SyncTableRequest(BaseModel):
     limit_rows: Optional[int] = 10000
 
 @router.get("")
-def list_connections(workspace_id: Optional[int] = 1, db: Session = Depends(get_db)):
-    """List saved database connections in the current workspace."""
-    conns = db.query(DatabaseConnection).filter(
-        (DatabaseConnection.workspace_id == workspace_id) | (DatabaseConnection.workspace_id == None)
-    ).order_by(DatabaseConnection.created_at.desc()).all()
+def list_connections(db: Session = Depends(get_db)):
+    """List saved database connections in the active workspace (X-Workspace-Id; auto-scoped)."""
+    conns = db.query(DatabaseConnection).order_by(DatabaseConnection.created_at.desc()).all()
     
     results = []
     for c in conns:
@@ -88,7 +92,11 @@ def test_connection_params(req: TestConnectionRequest):
     return result
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def save_connection(req: SaveConnectionRequest, db: Session = Depends(get_db)):
+def save_connection(
+    req: SaveConnectionRequest,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_active_workspace),
+):
     """Save a verified database connection for live sync."""
     # Test first
     test_res = test_remote_database(
@@ -103,14 +111,14 @@ def save_connection(req: SaveConnectionRequest, db: Session = Depends(get_db)):
     conn_status = "CONNECTED" if test_res.get("success") else "ERROR"
 
     new_conn = DatabaseConnection(
-        workspace_id=req.workspace_id or 1,
+        workspace_id=workspace_id,  # always the active, authorized workspace (body value ignored)
         name=req.name,
         db_type=req.db_type,
         host=req.host,
         port=req.port,
         database_name=req.database_name,
         username=req.username,
-        password=req.password,
+        password=encrypt_secret(req.password),
         ssl_mode=req.ssl_mode,
         sync_interval=req.sync_interval or "manual",
         status=conn_status,
@@ -169,7 +177,7 @@ def inspect_saved_connection_tables(connection_id: int, db: Session = Depends(ge
             port=conn.port,
             database_name=conn.database_name,
             username=conn.username,
-            password=conn.password,
+            password=decrypt_secret(conn.password),
             ssl_mode=conn.ssl_mode
         )
         return {"tables": tables_list, "total_tables": len(tables_list)}
@@ -192,7 +200,10 @@ def sync_table(req: SyncTableRequest, db: Session = Depends(get_db)):
         port = conn_record.port
         database_name = conn_record.database_name
         username = conn_record.username
-        password = conn_record.password
+        try:
+            password = decrypt_secret(conn_record.password)
+        except ValueError as ve:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
         ssl_mode = conn_record.ssl_mode
     else:
         db_type = req.db_type

@@ -7,6 +7,7 @@ class AlertRule(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(150), nullable=False)
+    workspace_id = Column(Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=True, default=1)
     table_name = Column(String(100), nullable=False, index=True)
     metric_column = Column(String(100), nullable=False)
     condition = Column(String(50), nullable=False, default="drop_pct")  # 'drop_pct', 'spike_pct', 'z_score', 'threshold_below'
@@ -22,6 +23,7 @@ class AlertHistory(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     rule_id = Column(Integer, ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True)
+    workspace_id = Column(Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=True, default=1)
     table_name = Column(String(100), nullable=False, index=True)
     metric_name = Column(String(100), nullable=False)
     severity = Column(String(30), nullable=False, default="WARNING")   # 'CRITICAL', 'WARNING', 'INFO'

@@ -1,4 +1,5 @@
 import httpx
+from app.core.url_safety import safe_request, UnsafeURLError
 from datetime import datetime
 from typing import Dict, Any, Optional
 
@@ -50,12 +51,12 @@ async def dispatch_slack_alert(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(webhook_url, json=payload)
-            if resp.status_code < 300:
-                return {"success": True, "status": "DELIVERED", "status_code": resp.status_code}
-            else:
-                return {"success": False, "status": "FAILED", "detail": resp.text[:200], "status_code": resp.status_code}
+        # SSRF-guarded: public addresses only, redirects not followed for POST
+        resp = await safe_request("POST", webhook_url, json=payload, timeout=10.0, max_bytes=1024 * 1024)
+        if resp.status_code < 300:
+            return {"success": True, "status": "DELIVERED", "status_code": resp.status_code}
+        else:
+            return {"success": False, "status": "FAILED", "detail": resp.text[:200], "status_code": resp.status_code}
     except Exception as e:
         return {"success": False, "status": "FAILED", "error": str(e)}
 
@@ -68,12 +69,11 @@ async def dispatch_generic_webhook(
     Dispatches JSON event payload to custom enterprise webhook endpoint (Zapier, Make, MS Teams, AWS Lambda).
     """
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(webhook_url, json=payload_data)
-            return {
-                "success": resp.status_code < 300,
-                "status_code": resp.status_code,
-                "status": "DELIVERED" if resp.status_code < 300 else "FAILED"
-            }
+        resp = await safe_request("POST", webhook_url, json=payload_data, timeout=10.0, max_bytes=1024 * 1024)
+        return {
+            "success": resp.status_code < 300,
+            "status_code": resp.status_code,
+            "status": "DELIVERED" if resp.status_code < 300 else "FAILED"
+        }
     except Exception as e:
         return {"success": False, "status": "FAILED", "error": str(e)}

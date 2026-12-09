@@ -2,8 +2,10 @@ from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 import pandas as pd
-from app.core.database import engine
+from sqlalchemy.orm import Session
+from app.core.database import engine, get_db
 from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.models.user import User
 from app.services.campaign_intelligence import (
     find_marketing_candidate_tables,
@@ -13,7 +15,11 @@ from app.services.campaign_intelligence import (
     RESERVED_TABLES
 )
 
-router = APIRouter(prefix="/api/campaigns", tags=["Marketing & Campaign Studio"])
+router = APIRouter(
+    prefix="/api/campaigns",
+    tags=["Marketing & Campaign Studio"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class CampaignAnalyticsRequest(BaseModel):
     table_name: Optional[str] = None
@@ -24,12 +30,12 @@ class CampaignAnalyticsRequest(BaseModel):
     col_mapping: Optional[Dict[str, Optional[str]]] = None
 
 @router.get("/candidates")
-def get_campaign_candidates(current_user: User = Depends(get_current_user)):
+def get_campaign_candidates(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
     Returns candidate warehouse tables with campaign/marketing attributes,
     plus the built-in demo marketing campaign benchmark dataset.
     """
-    candidates = find_marketing_candidate_tables()
+    candidates = find_marketing_candidate_tables(table_names=sorted(workspace_table_names(db)))
     return {
         "benchmark_dataset_available": True,
         "default_source": "benchmark_demo",
@@ -39,7 +45,8 @@ def get_campaign_candidates(current_user: User = Depends(get_current_user)):
 @router.post("/analytics")
 def get_campaign_analytics(
     req: CampaignAnalyticsRequest,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
     """
     Computes all executive KPIs, sparklines, donuts, and timeline curves
@@ -52,6 +59,8 @@ def get_campaign_analytics(
     if req.table_name and req.table_name != "benchmark_demo":
         if req.table_name in RESERVED_TABLES:
             raise HTTPException(status_code=403, detail=f"Access to internal system table '{req.table_name}' is forbidden.")
+        # Must be a table of the active workspace (also rules out SQL injection via the name)
+        require_workspace_table(db, req.table_name)
 
         try:
             # Query custom table with limit to handle 1M+ row datasets smoothly

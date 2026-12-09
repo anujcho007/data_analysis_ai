@@ -26,6 +26,7 @@ ENV/
 
 # Database and uploaded files
 backend/storage/warehouse.db*
+backend/storage/.secret_key
 *.db
 test_lock.db
 backend/storage/raw_uploads/*

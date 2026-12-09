@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.security import get_current_user
+from app.core.workspace import get_active_workspace, require_workspace_table, workspace_table_names
 from app.services.copilot_engine import (
     process_copilot_query,
     execute_safe_sql,
@@ -11,7 +13,11 @@ from app.services.copilot_engine import (
 from app.services.prompt_generator import generate_prompts_for_database
 from app.models.dataset import DatasetMetadata
 
-router = APIRouter(prefix="/api/copilot", tags=["Conversational AI Copilot"])
+router = APIRouter(
+    prefix="/api/copilot",
+    tags=["Conversational AI Copilot"],
+    dependencies=[Depends(get_active_workspace)],
+)
 
 class ChatRequest(BaseModel):
     query: str

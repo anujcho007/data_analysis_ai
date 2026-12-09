@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.models.dataset import DatasetMetadata
+from app.services.sql_security import validate_and_sanitize_sql, execute_readonly_query
 
 logger = logging.getLogger(__name__)
 
@@ -44,29 +45,19 @@ def extract_warehouse_schema_summary(db: Session) -> str:
     return "\n".join(lines)
 
 def execute_safe_sql(db: Session, sql_query: str) -> Dict[str, Any]:
-    """Execute a strictly read-only SQL query against the warehouse database."""
-    cleaned = sql_query.strip().rstrip(";")
-    upper = cleaned.upper()
-    
-    # Security guardrails: strictly allow only SELECT queries
-    forbidden_tokens = ["DROP", "DELETE", "UPDATE", "INSERT", "ALTER", "CREATE", "TRUNCATE", "REPLACE", "PRAGMA", "ATTACH", "DETACH"]
-    for token in forbidden_tokens:
-        # Match as standalone word
-        if re.search(r'\b' + token + r'\b', upper):
-            raise ValueError(f"Security Alert: '{token}' operations are forbidden in DataForge Copilot.")
-            
-    if not upper.startswith("SELECT") and not upper.startswith("WITH"):
-        raise ValueError("Only SELECT or WITH (CTE) queries can be executed.")
+    """
+    Execute a copilot query through the same 5-layer guardrail as the rest of the app
+    (single statement, SELECT/WITH only, keyword blocklist, internal-table shielding,
+    LIMIT clamping) and run it on a read-only connection. Returns at most 50 rows.
+    """
+    allowed_tables = {d.table_name for d in db.query(DatasetMetadata).all()}
+    is_safe, safe_sql, error_msg, _ = validate_and_sanitize_sql(sql_query, allowed_tables)
+    if not is_safe:
+        raise ValueError(error_msg)
 
-    # Limit rows to 100 max
-    if "LIMIT" not in upper:
-        cleaned += " LIMIT 50"
-
-    result = db.execute(text(cleaned))
-    keys = list(result.keys())
-    rows = [dict(zip(keys, row)) for row in result.fetchmany(50)]
+    columns, rows = execute_readonly_query(safe_sql, max_rows=50, allowed_tables=allowed_tables)
     return {
-        "columns": keys,
+        "columns": columns,
         "rows": rows,
         "row_count": len(rows)
     }
